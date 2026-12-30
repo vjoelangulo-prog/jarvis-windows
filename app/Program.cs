@@ -55,6 +55,16 @@ static class Program
                 };
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(
                     File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "voz.js")));
+                var clave = Path.Combine(Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData), "jarvis_pc_clave.txt");
+                if (!File.Exists(clave)) File.WriteAllText(clave, Guid.NewGuid().ToString("N"));
+                var agente = Process.Start(new ProcessStartInfo("powershell.exe",
+                    "-NoProfile -ExecutionPolicy Bypass -File \"" +
+                    Path.Combine(AppContext.BaseDirectory, "agente.ps1") + "\"")
+                    { UseShellExecute = false, CreateNoWindow = true });
+                ventana.FormClosed += (o, a) => { try { agente.Kill(true); } catch (Exception) { } };
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                    "localStorage.setItem('jpckey','" + File.ReadAllText(clave).Trim() + "')");
                 core.Navigate("https://" + Host + "/index.html");
 
             }

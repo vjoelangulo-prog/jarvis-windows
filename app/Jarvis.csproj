@@ -5,11 +5,12 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>disable</Nullable>
     <AssemblyName>Jarvis</AssemblyName>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Speech" Version="8.0.0" />
     <Content Include="voz.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="agente.ps1" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2739.15" />
     <Content Include="web\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
