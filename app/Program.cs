@@ -48,7 +48,15 @@ static class Program
                 {
                     if (a.Uri.StartsWith("http") && !EsPropia(a.Uri)) { a.Cancel = true; Fuera(a.Uri); }
                 };
+                var voz = new Voz(j => ventana.BeginInvoke(new Action(() => core.PostWebMessageAsJson(j))));
+                core.WebMessageReceived += (o, a) =>
+                {
+                    if (EsPropia(a.Source)) voz.Orden(a.TryGetWebMessageAsString());
+                };
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                    File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "voz.js")));
                 core.Navigate("https://" + Host + "/index.html");
+
             }
             catch (Exception ex)
             {
