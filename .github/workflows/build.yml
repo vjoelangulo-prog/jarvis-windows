@@ -1,0 +1,27 @@
+name: Compilar Jarvis para Windows
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Copiar la interfaz actual de Jarvis
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/vjoelangulo-prog/vjoelangulo-prog.github.io origen
+          mkdir -p app/web
+          cp origen/*.js origen/*.html origen/*.json origen/*.png app/web/
+      - name: Compilar
+        run: dotnet publish app/Jarvis.csproj -c Release -r win-x64 --self-contained -o salida
+      - name: Publicar descarga de prueba
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path salida/* -DestinationPath Jarvis-prueba.zip
+          gh release create "prueba-${{ github.run_number }}" Jarvis-prueba.zip --prerelease --title "Jarvis Windows - prueba ${{ github.run_number }}" --notes "Etapa 1"
