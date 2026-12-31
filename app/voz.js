@@ -6,8 +6,8 @@ const CFG={finMs:550,maxMs:20000,esperaMs:8000,preMs:450,reposoMs:60000,modelos:
 
 // ---------- Ajustes rapidos, aplicados solos ----------
 function ajustar(){try{
-cfg.silence=250;cfg.vmode='phone';cfg.len='1';cfg.speed='0';cfg.model=CFG.modelos[0];sv()}catch(e){}}
-setTimeout(ajustar,3500);setTimeout(ajustar,9000);
+const v={silence:250,vmode:'phone',len:'1',speed:'0',model:CFG.modelos[0]};let cambio=false;for(const k in v)if(cfg[k]!==v[k]){cfg[k]=v[k];cambio=true}if(cambio)sv()}catch(e){}}
+setTimeout(ajustar,3500);setInterval(ajustar,10000);
 
 // ---------- Cronometro visible ----------
 let t0=0,marca;
@@ -20,7 +20,7 @@ let mic=null,activo=null,apagar=0;
 async function abrirMic(){
 clearTimeout(apagar);
 if(mic)return mic;
-const flujo=await navigator.mediaDevices.getUserMedia({audio:{autoGainControl:true,noiseSuppression:true,echoCancellation:true,channelCount:1}});
+const flujo=await navigator.mediaDevices.getUserMedia({audio:{autoGainControl:true,noiseSuppression:false,echoCancellation:true,channelCount:1}});
 const ctx=new AudioContext(),nodo=ctx.createScriptProcessor(1024,1,1);
 ctx.createMediaStreamSource(flujo).connect(nodo);nodo.connect(ctx.destination);
 mic={flujo,ctx,nodo,pre:[],ruido:0.003};
@@ -51,7 +51,7 @@ function claves(){let l=[];try{l=(JSON.parse(localStorage.jkeys)||[]).map(x=>x.k
 const i=+localStorage.jkeyi||0;l=l.slice(i).concat(l.slice(0,i));if(!l.length&&localStorage.jkey)l=[localStorage.jkey];return l}
 async function transcribir(data){
 const cuerpo=JSON.stringify({contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/wav',data}},
-{text:'Transcribe literalmente este audio en español (Perú). El asistente se llama Jarvis. Devuelve solo el texto. Si no hay palabras, devuelve VACIO.'}]}],
+{text:'Transcribe literalmente este audio en español (Perú). El asistente se llama Jarvis. Palabras frecuentes: abre, cierra, calculadora, WhatsApp, volumen, pestaña, archivo. Devuelve solo el texto. No inventes. Si no hay palabras, devuelve VACIO.'}]}],
 generationConfig:{temperature:0,maxOutputTokens:300,thinkingConfig:{thinkingLevel:'minimal'}}});
 let fallo='No hay clave de Gemini';
 for(const m of CFG.modelos)for(const k of claves()){
@@ -63,31 +63,30 @@ fallo=r.status==429?'Se agotó la cuota de Gemini':'Gemini respondió '+r.status
 catch(e){fallo='Sin respuesta de Gemini'}finally{clearTimeout(t)}}
 throw new Error(fallo)}
 
-// ---------- Palabra "Jarvis" en escucha continua (reconocedor de Windows) ----------
-let serie=0;const nativos={};
-window.chrome.webview.addEventListener('message',e=>{const m=e.data,r=nativos[m.id];if(!r)return;
-if(m.voz=='start')r.onstart&&r.onstart({});else if(m.voz=='result')r._dar(m.texto,m.final);
-else if(m.voz=='error')r.onerror&&r.onerror({error:m.texto});else{delete nativos[m.id];r.onend&&r.onend({})}});
-const nativo=o=>window.chrome.webview.postMessage(JSON.stringify(o));
+// ---------- Limite para no gastar la cuota con ruidos ----------
+let envios=[];function permitido(){const a=Date.now();envios=envios.filter(x=>a-x<60000);if(envios.length>=10)return false;envios.push(a);return true}
 
 // ---------- SpeechRecognition para la interfaz ----------
 class Reconocedor{
-start(){this._id=++serie;this._vivo=true;
-if(this.continuous){nativos[this._id]=this;nativo({voz:'start',id:this._id})}else this._oir()}
+start(){this._vivo=true;this._oir()}
 _dar(texto,final){if(!this._vivo||(!final&&!this.interimResults))return;
 const r=[{transcript:texto,confidence:0}];r.isFinal=final;this.onresult&&this.onresult({resultIndex:0,results:[r]})}
 async _oir(){
 try{const m=await abrirMic();if(!this._vivo)return reposo();
-this._hz=m.ctx.sampleRate;this._trozos=m.pre.slice();this._voz=0;this._silencio=0;this._total=0;this._hablando=false;activo=this;
+if(activo&&activo!==this)activo._fin();
+this._hz=m.ctx.sampleRate;this._reiniciar(m.pre.slice());activo=this;
 this.onstart&&this.onstart({})}
 catch(e){this.onerror&&this.onerror({error:'audio-capture'});this._fin()}}
+_reiniciar(pre){this._trozos=pre;this._voz=0;this._silencio=0;this._total=0;this._hablando=false}
 _audio(d,q,ms){
 this._total+=ms;this._trozos.push(d);
-const alto=q>Math.max(mic.ruido*(this._hablando?1.8:2.8),0.005);
+const alto=q>Math.max(mic.ruido*(this._hablando?1.3:1.8),0.0022);
 if(alto){this._voz+=ms;this._silencio=0;if(this._voz>90)this._hablando=true;if(this._hablando)this._dar('',false)}
 else if(this._hablando)this._silencio+=ms;
-else{mic.ruido=mic.ruido*0.95+q*0.05;this._voz=0;while(this._trozos.length*ms>CFG.preMs)this._trozos.shift();if(this._total>9000)return this._fin()}
-if(this._hablando&&(this._silencio>=CFG.finMs||this._total>=CFG.maxMs)){activo=null;mic.pre=[];this._enviar()}}
+else{mic.ruido=mic.ruido*0.95+q*0.05;this._voz=0;while(this._trozos.length*ms>CFG.preMs)this._trozos.shift();if(!this.continuous&&this._total>9000)return this._fin()}
+if(this._hablando&&(this._silencio>=CFG.finMs||this._total>=CFG.maxMs)){const t=this._trozos,largo=this._voz;
+if(this.continuous){this._reiniciar([]);if(largo>=300&&permitido())this._continuo(t)}else{activo=null;mic.pre=[];this._enviar()}}}
+async _continuo(t){try{const x=await transcribir(wav(t,this._hz));if(x&&!/^VAC[IÍ]O\.?$/i.test(x))this._dar(x,true)}catch(e){medir(e.message)}}
 async _enviar(){
 t0=performance.now();medir('procesando…');
 const latido=setInterval(()=>this._dar('',false),150);
@@ -97,8 +96,8 @@ if(x&&!/^VAC[IÍ]O\.?$/i.test(x))this._dar(x,true)}
 catch(e){medir(e.message);this.onerror&&this.onerror({error:'network'})}
 clearInterval(latido);this._fin()}
 _fin(){if(!this._vivo)return;this._vivo=false;if(activo===this)activo=null;reposo();this.onend&&this.onend({})}
-stop(){if(this.continuous)nativo({voz:'stop',id:this._id||0});else this._fin()}
-abort(){if(this.continuous){delete nativos[this._id];this.stop()}this._vivo=false;if(activo===this)activo=null;reposo()}
+stop(){this._fin()}
+abort(){this._vivo=false;if(activo===this)activo=null;reposo()}
 }
 window.SpeechRecognition=window.webkitSpeechRecognition=Reconocedor;
 })();
