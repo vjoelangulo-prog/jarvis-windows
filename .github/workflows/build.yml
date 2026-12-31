@@ -18,6 +18,22 @@ jobs:
           cp origen/*.js origen/*.html origen/*.json origen/*.png app/web/
       - name: Compilar
         run: dotnet publish app/Jarvis.csproj -c Release -r win-x64 --self-contained -o salida
+      - name: Probar que el control de Windows responde
+        shell: pwsh
+        run: |
+          $key = 'prueba123'
+          Set-Content (Join-Path $env:LOCALAPPDATA 'jarvis_pc_clave.txt') $key
+          $p = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','salida\agente.ps1' -PassThru
+          Start-Sleep 12
+          $h = @{ Origin='https://vjoelangulo-prog.github.io'; 'X-Token'=$key }
+          try {
+            $a = Invoke-WebRequest 'http://localhost:8765/?a=archivo&n=zzzzqqq' -Headers $h -SkipHttpErrorCheck -TimeoutSec 120
+            $b = Invoke-WebRequest 'http://localhost:8765/?a=explorar&n=%7B%22palabras%22%3A%5B%22zzzzqqq%22%5D%7D' -Headers $h -SkipHttpErrorCheck -TimeoutSec 180
+            if ($a.StatusCode -ne 404 -or $b.StatusCode -ne 200) { throw "Control fallo: $($a.StatusCode) $($b.StatusCode)" }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Content (Join-Path $env:LOCALAPPDATA 'jarvis_agente.log') -ErrorAction SilentlyContinue
+          }
       - name: Publicar descarga de prueba
         shell: pwsh
         env:

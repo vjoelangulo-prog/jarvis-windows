@@ -1,3 +1,4 @@
+try { Start-Transcript -Path (Join-Path $env:LOCALAPPDATA 'jarvis_agente.log') -Force | Out-Null } catch {}
 $ErrorActionPreference = 'Stop'
 $web = 'https://vjoelangulo-prog.github.io'
 $file = Join-Path $env:LOCALAPPDATA 'jarvis_pc_clave.txt'
@@ -15,6 +16,129 @@ $apps['documentos']='shell:Personal'
 $apps['imagenes']='shell:My Pictures'
 $apps['escritorio']='shell:Desktop'
 function Ventanas($x) { @(Get-Process | Where-Object { $_.MainWindowTitle -and @('cmd','powershell','WindowsTerminal','conhost') -notcontains $_.ProcessName -and ((Norm $_.MainWindowTitle).Contains($x) -or (Norm $_.ProcessName).Contains($x)) }) }
+Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class Win {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  static uint Pid(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
+  public static List<IntPtr> Browsers() {
+    uint jar = 0;
+    var r = new List<IntPtr>();
+    EnumWindows((h, l) => {
+      var c = new StringBuilder(64); GetClassName(h, c, 64);
+      var t = new StringBuilder(512); GetWindowText(h, t, 512);
+      var x = t.ToString().Replace(".", "").ToLower();
+      if (IsWindowVisible(h) && c.ToString() == "Chrome_WidgetWin_1" && (x.EndsWith("chrome") || x.EndsWith("edge") || x.EndsWith("brave")) && x.Contains("jarvis")) { if (jar == 0) jar = Pid(h); }
+      else if (IsWindowVisible(h) && c.ToString() == "Chrome_WidgetWin_1" && (x.EndsWith("chrome") || x.EndsWith("edge") || x.EndsWith("brave"))) r.Add(h);
+      return true; }, IntPtr.Zero);
+    if (jar != 0) r.RemoveAll(w => Pid(w) != jar);
+    return r;
+  }
+}
+'@
+function Combo($codes) { foreach ($k in $codes) { [J.K]::keybd_event($k,0,0,[UIntPtr]::Zero) }; foreach ($k in $codes[($codes.Count-1)..0]) { [J.K]::keybd_event($k,0,2,[UIntPtr]::Zero) } }
+$tabs = @{ nueva=@(0x11,0x54); cerrar=@(0x11,0x57); siguiente=@(0x11,0x09); anterior=@(0x11,0x10,0x09); recuperar=@(0x11,0x10,0x54) }
+$script:found = @()
+$okExt = '.pdf','.doc','.docx','.xls','.xlsx','.ppt','.pptx','.txt','.csv','.jpg','.jpeg','.png','.gif','.webp','.mp3','.wav','.m4a','.mp4','.mkv','.avi','.mov','.zip','.rar'
+function Buscar($q) {
+  $types = @{ pdf=@('.pdf'); word=@('.doc','.docx'); excel=@('.xls','.xlsx','.csv'); foto=@('.jpg','.jpeg','.png','.webp'); imagen=@('.jpg','.jpeg','.png','.webp','.gif'); video=@('.mp4','.mkv','.avi','.mov'); audio=@('.mp3','.wav','.m4a') }
+  $ext = $okExt
+  $words = @()
+  foreach ($w in ((Norm $q) -split '\s+')) { if ($types.ContainsKey($w)) { $ext = $types[$w] } elseif ($w -and @('de','del','la','el','mi','un','una') -notcontains $w) { $words += $w } }
+  if (!$words.Count) { return @() }
+  $dirs = 'Desktop','MyDocuments','MyPictures','MyVideos','MyMusic' | ForEach-Object { [Environment]::GetFolderPath($_) }
+  $dirs = @($dirs) + (Join-Path $env:USERPROFILE 'Downloads') | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+  @(Get-ChildItem -LiteralPath $dirs -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+    $name = Norm $_.Name
+    ($ext -contains $_.Extension.ToLower()) -and !($words | Where-Object { !$name.Contains($_) })
+  } | Sort-Object LastWriteTime -Descending | Select-Object -First 5)
+}
+function Responder($r, $t) { $b = [Text.Encoding]::UTF8.GetBytes($t); $r.ContentType = 'text/plain; charset=utf-8'; $r.OutputStream.Write($b,0,$b.Length) }
+$log = Join-Path $env:LOCALAPPDATA 'jarvis_orden.csv'
+$down = Join-Path $env:USERPROFILE 'Downloads'
+function Exacto($t) {
+  $w = @((Norm $t) -split '[^a-z0-9]+' | Where-Object { $_.Length -ge 3 -and @('del','las','los','una') -notcontains $_ })
+  if (!$w.Count) { return @() }
+  $cond = ($w | ForEach-Object { "CONTAINS(*, '`"$_*`"')" }) -join ' AND '
+  $paths = @()
+  try {
+    $cn = New-Object -ComObject ADODB.Connection
+    $cn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
+    $scope = $env:USERPROFILE.Replace("'","''")
+    $rs = $cn.Execute("SELECT TOP 40 System.ItemPathDisplay FROM SystemIndex WHERE SCOPE='file:$scope' AND $cond ORDER BY System.DateModified DESC")
+    while (!$rs.EOF) { $paths += [string]$rs.Fields.Item(0).Value; $rs.MoveNext() }
+    $cn.Close()
+  } catch { Write-Host "Indice de Windows no disponible: $_" }
+  $r = @($paths | Where-Object { $_ -notlike '*\AppData\*' -and (Test-Path -LiteralPath $_ -PathType Leaf) } | ForEach-Object { Get-Item -LiteralPath $_ } | Where-Object { $okExt -contains $_.Extension.ToLower() })
+  $r += @(Buscar $t)
+  @($r | Sort-Object FullName -Unique | Sort-Object LastWriteTime -Descending | Select-Object -First 5)
+}
+function PorTema($t) {
+  $t = (Norm $t) -replace '\b(y )?(ponlos |guardalos )?(en|a) (una|un|la)( sola| nueva)? carpeta\b.*$','' -replace '\b(un|una|unos|unas|todos|sobre)\b',' '
+  $r = @(Exacto $t)
+  if ($r.Count) { return $r }
+  $w = @($t -split '[^a-z0-9]+' | Where-Object { $_.Length -ge 5 })
+  $all = @(); foreach ($x in $w) { $all += @(Exacto $x) }
+  @($all | Group-Object FullName | Sort-Object Count -Descending | Select-Object -First 5 | ForEach-Object { $_.Group[0] })
+}
+$script:idx = @{}; $script:sig = 0
+function Texto($f) {
+  try {
+    $e = $f.Extension.ToLower()
+    if ($e -eq '.txt' -or $e -eq '.csv') { $t = [string](Get-Content -LiteralPath $f.FullName -TotalCount 40) }
+    elseif (@('.docx','.xlsx','.pptx') -contains $e -and $f.Length -lt 15MB) {
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      $z = [IO.Compression.ZipFile]::OpenRead($f.FullName); $t = ''
+      foreach ($x in @($z.Entries | Where-Object { $_.FullName -match '^(word/document|xl/sharedStrings|ppt/slides/slide\d+)\.xml$' } | Select-Object -First 4)) { $sr = New-Object IO.StreamReader($x.Open()); $t += $sr.ReadToEnd() -replace '<[^>]+>',' '; $sr.Close() }
+      $z.Dispose()
+    } else { return '' }
+    $t = ($t -replace '\s+',' ').Trim()
+    $t.Substring(0, [Math]::Min(500, $t.Length))
+  } catch { '' }
+}
+function EnIndice($words) {
+  $hit = @{}
+  try {
+    $cn = New-Object -ComObject ADODB.Connection
+    $cn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
+    foreach ($w in $words) {
+      $rs = $cn.Execute("SELECT TOP 60 System.ItemPathDisplay FROM SystemIndex WHERE CONTAINS(*, '`"$w*`"')")
+      while (!$rs.EOF) { $p = [string]$rs.Fields.Item(0).Value; $hit[$p] = 1 + $hit[$p]; $rs.MoveNext() }
+    }
+    $cn.Close()
+  } catch { Write-Host "Indice no disponible" }
+  $hit
+}
+function Explorar($j) {
+  $words = @($j.palabras | ForEach-Object { (Norm $_) -replace '[^a-z0-9 ]','' } | Where-Object { $_.Length -ge 3 } | Select-Object -First 8)
+  $ext = @($j.tipos | Where-Object { $okExt -contains $_ }); if (!$ext.Count) { $ext = $okExt }
+  $roots = @($env:USERPROFILE) + @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.Name -ne ($env:SystemDrive + '\') } | ForEach-Object { $_.Name })
+  $hit = EnIndice $words
+  $desde = if ([int]$j.dias -gt 0) { (Get-Date).AddDays(-[int]$j.dias) } else { [datetime]::MinValue }
+  $all = foreach ($f in @(Get-ChildItem -LiteralPath $roots -Recurse -File -ErrorAction SilentlyContinue)) {
+    if ($ext -notcontains $f.Extension.ToLower()) { continue }
+    $when = if ($f.CreationTime -gt $f.LastWriteTime) { $f.CreationTime } else { $f.LastWriteTime }
+    if ($when -lt $desde) { continue }
+    $name = Norm $f.Name; $dir = Norm $f.DirectoryName; $score = [int]$hit[$f.FullName] * 2
+    foreach ($w in $words) { if ($name.Contains($w)) { $score += 3 } elseif ($dir.Contains($w)) { $score++ } }
+    if ($words.Count -and !$score) { continue }
+    [pscustomobject]@{ f=$f; s=$score; d=$when }
+  }
+  $list = foreach ($x in @($all | Sort-Object -Property @{e='s';Descending=$true}, @{e='d';Descending=$true} | Select-Object -First 12)) {
+    $script:sig++; $script:idx["$($script:sig)"] = $x.f.FullName
+    @{ id="$($script:sig)"; nombre=$x.f.Name; carpeta=$x.f.DirectoryName; fecha=$x.d.ToString('yyyy-MM-dd HH:mm'); kb=[int]($x.f.Length/1KB); texto=[string](Texto $x.f) }
+  }
+  @{ r=@($list) } | ConvertTo-Json -Depth 4 -Compress
+}
 $h = New-Object System.Net.HttpListener
 $h.Prefixes.Add('http://localhost:8765/')
 $h.Start()
