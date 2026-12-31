@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 if(!window.chrome||!window.chrome.webview)return;
-const CFG={finMs:550,maxMs:20000,esperaMs:8000,preMs:450,reposoMs:60000,modelos:['gemini-3.5-flash-lite','gemini-3.1-flash-lite']};
+const CFG={finMs:850,maxMs:20000,esperaMs:8000,preMs:800,reposoMs:60000,modelos:['gemini-3.5-flash-lite','gemini-3.1-flash-lite']};
 
 // ---------- Ajustes rapidos, aplicados solos ----------
 function ajustar(){try{
@@ -11,6 +11,8 @@ setTimeout(ajustar,3500);setInterval(ajustar,10000);
 
 // ---------- Cronometro visible ----------
 let t0=0,marca;
+let ultimo='';function escuchar(){if(ultimo)new Audio('data:audio/wav;base64,'+ultimo).play()}
+setTimeout(()=>{medir('voz v8 lista');const b=document.createElement('button');b.textContent='▶ lo que oí';b.style.cssText='position:fixed;right:8px;top:20px;z-index:99;font:11px monospace;background:#0a1626;color:#8ec5ff;border:1px solid #1d3550;padding:3px 6px';b.onclick=escuchar;document.body.appendChild(b)},4000);
 function medir(t){if(!marca){marca=document.createElement('div');marca.style.cssText='position:fixed;right:8px;top:4px;z-index:99;font:11px monospace;color:#5b7a99;pointer-events:none';document.body.appendChild(marca)}marca.textContent=t}
 const seg=a=>((performance.now()-a)/1000).toFixed(1)+' s';
 setTimeout(()=>{const hablar=window.speak;if(!hablar)return;window.speak=function(t){if(t0){medir('respuesta: '+seg(t0));t0=0}return hablar.apply(this,arguments)}},7000);
@@ -20,13 +22,15 @@ let mic=null,activo=null,apagar=0;
 async function abrirMic(){
 clearTimeout(apagar);
 if(mic)return mic;
-const flujo=await navigator.mediaDevices.getUserMedia({audio:{autoGainControl:true,noiseSuppression:false,echoCancellation:true,channelCount:1}});
+const flujo=await navigator.mediaDevices.getUserMedia({audio:{autoGainControl:true,noiseSuppression:true,echoCancellation:true,channelCount:1}});
 const ctx=new AudioContext(),nodo=ctx.createScriptProcessor(1024,1,1);
-ctx.createMediaStreamSource(flujo).connect(nodo);nodo.connect(ctx.destination);
+const filtro=ctx.createBiquadFilter();filtro.type='highpass';filtro.frequency.value=85;
+ctx.createMediaStreamSource(flujo).connect(filtro);filtro.connect(nodo);nodo.connect(ctx.destination);
 mic={flujo,ctx,nodo,pre:[],ruido:0.003};
 nodo.onaudioprocess=ev=>{
 const d=new Float32Array(ev.inputBuffer.getChannelData(0));let q=0;for(const v of d)q+=v*v;q=Math.sqrt(q/d.length);
 const ms=d.length/ctx.sampleRate*1000;
+if(window.speechSynthesis&&speechSynthesis.speaking){mic.pre=[];if(activo)activo._reiniciar([]);return}
 if(activo)activo._audio(d,q,ms);
 else{mic.pre.push(d);while(mic.pre.length*ms>CFG.preMs)mic.pre.shift()}
 };
@@ -51,7 +55,7 @@ function claves(){let l=[];try{l=(JSON.parse(localStorage.jkeys)||[]).map(x=>x.k
 const i=+localStorage.jkeyi||0;l=l.slice(i).concat(l.slice(0,i));if(!l.length&&localStorage.jkey)l=[localStorage.jkey];return l}
 async function transcribir(data){
 const cuerpo=JSON.stringify({contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/wav',data}},
-{text:'Transcribe literalmente este audio en español (Perú). El asistente se llama Jarvis. Palabras frecuentes: abre, cierra, calculadora, WhatsApp, volumen, pestaña, archivo. Devuelve solo el texto. No inventes. Si no hay palabras, devuelve VACIO.'}]}],
+{text:'Transcribe literalmente este audio en español (Perú). El asistente se llama Jarvis. Palabras frecuentes: abre, cierra, calculadora, WhatsApp, volumen, pestaña, archivo. Devuelve solo el texto. No inventes ni completes palabras: si la frase no se entiende con claridad, devuelve VACIO. Si no hay palabras, devuelve VACIO.'}]}],
 generationConfig:{temperature:0,maxOutputTokens:300,thinkingConfig:{thinkingLevel:'minimal'}}});
 let fallo='No hay clave de Gemini';
 for(const m of CFG.modelos)for(const k of claves()){
@@ -86,11 +90,11 @@ else if(this._hablando)this._silencio+=ms;
 else{mic.ruido=mic.ruido*0.95+q*0.05;this._voz=0;while(this._trozos.length*ms>CFG.preMs)this._trozos.shift();if(!this.continuous&&this._total>9000)return this._fin()}
 if(this._hablando&&(this._silencio>=CFG.finMs||this._total>=CFG.maxMs)){const t=this._trozos,largo=this._voz;
 if(this.continuous){this._reiniciar([]);if(largo>=300&&permitido())this._continuo(t)}else{activo=null;mic.pre=[];this._enviar()}}}
-async _continuo(t){try{const x=await transcribir(wav(t,this._hz));if(x&&!/^VAC[IÍ]O\.?$/i.test(x))this._dar(x,true)}catch(e){medir(e.message)}}
+async _continuo(t){try{const x=await transcribir(ultimo=wav(t,this._hz));if(x&&!/^VAC[IÍ]O\.?$/i.test(x))this._dar(x,true)}catch(e){medir(e.message)}}
 async _enviar(){
 t0=performance.now();medir('procesando…');
 const latido=setInterval(()=>this._dar('',false),150);
-try{const x=(await transcribir(wav(this._trozos,this._hz))).replace(/^["“]|["”]$/g,'');
+try{const x=(await transcribir(ultimo=wav(this._trozos,this._hz))).replace(/^["“]|["”]$/g,'');
 medir('te entendí en '+seg(t0));
 if(x&&!/^VAC[IÍ]O\.?$/i.test(x))this._dar(x,true)}
 catch(e){medir(e.message);this.onerror&&this.onerror({error:'network'})}
