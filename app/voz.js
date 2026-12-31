@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 if(!window.chrome||!window.chrome.webview)return;
-const CFG={finMs:650,maxMs:20000,esperaMs:8000,preMs:800,reposoMs:60000,modelos:['gemini-3.5-flash-lite','gemini-3.1-flash-lite'],oido:['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'],adelantoMs:300,charlaMs:45000};
+const CFG={finMs:650,maxMs:20000,esperaMs:8000,preMs:1200,reposoMs:60000,modelos:['gemini-3.5-flash-lite','gemini-3.1-flash-lite'],oido:['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'],adelantoMs:300,charlaMs:45000};
 
 // ---------- Ajustes rapidos, aplicados solos ----------
 function ajustar(){try{
@@ -13,7 +13,7 @@ setTimeout(ajustar,3500);setInterval(ajustar,10000);
 // ---------- Cronometro visible ----------
 let t0=0,marca;
 let ultimo='';function escuchar(){if(ultimo)new Audio('data:audio/wav;base64,'+ultimo).play()}
-setTimeout(()=>{medir('voz v10: di «Jarvis» o toca el micrófono');const b=document.createElement('button');b.textContent='▶ lo que oí';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:4px;z-index:99;font:11px monospace;background:#0a1626;color:#8ec5ff;border:1px solid #1d3550;padding:3px 6px';b.onclick=escuchar;document.body.appendChild(b)},4000);
+setTimeout(()=>{medir('voz v11: di «Jarvis» o toca el micrófono');const b=document.createElement('button');b.textContent='▶ lo que oí';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:4px;z-index:99;font:11px monospace;background:#0a1626;color:#8ec5ff;border:1px solid #1d3550;padding:3px 6px';b.onclick=escuchar;document.body.appendChild(b)},4000);
 function medir(t){if(!marca){marca=document.createElement('div');marca.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:30px;white-space:nowrap;z-index:99;font:11px monospace;color:#5b7a99;pointer-events:none';document.body.appendChild(marca)}marca.textContent=t}
 const seg=a=>((performance.now()-a)/1000).toFixed(1)+' s';
 setTimeout(()=>{const hablar=window.speak;if(!hablar)return;window.speak=function(t){if(t0){medir('respuesta: '+seg(t0));t0=0}return hablar.apply(this,arguments)}},7000);
@@ -91,12 +91,12 @@ catch(e){this.onerror&&this.onerror({error:'audio-capture'});this._fin()}}
 _reiniciar(pre){this._adelanto=null;this._trozos=pre;this._voz=0;this._silencio=0;this._total=0;this._hablando=false;this._pico=0}
 _audio(d,q,ms){
 this._total+=ms;this._trozos.push(d);
-const alto=q>Math.max(mic.ruido*(this._hablando?1.6:2.8),this._hablando?0.004:0.008);
+const alto=q>Math.max(mic.ruido*(this._hablando?1.5:2.4),this._hablando?0.0025:0.0042);
 if(q>this._pico)this._pico=q;
-if(alto){this._adelanto=null;this._voz+=ms;this._silencio=0;if(this._voz>250)this._hablando=true;if(this._hablando&&!this.continuous)this._dar('',false)}
+if(alto){this._adelanto=null;this._voz+=ms;this._silencio=0;if(this._voz>140)this._hablando=true;if(this._hablando&&!this.continuous)this._dar('',false)}
 else if(this._hablando)this._silencio+=ms;
-else{mic.ruido=mic.ruido*0.95+q*0.05;this._voz=0;while(this._trozos.length*ms>CFG.preMs)this._trozos.shift();if(!this.continuous&&this._total>9000)return this._fin()}
-const sirve=()=>!this.continuous||(this._voz>=450&&this._pico>=0.012);
+else{mic.ruido=mic.ruido*0.95+q*0.05;this._voz=Math.max(0,this._voz-ms*0.4);while(this._trozos.length*ms>CFG.preMs)this._trozos.shift();if(!this.continuous&&this._total>9000)return this._fin()}
+const sirve=()=>!this.continuous||(this._voz>=350&&this._pico>=0.006);
 if(this._hablando&&!this._adelanto&&this._silencio>=CFG.adelantoMs&&sirve()&&(!this.continuous||permitido())){
 this._adelanto=transcribir(ultimo=wav(this._trozos,this._hz));this._adelanto.catch(()=>{})}
 if(this._hablando&&(this._silencio>=CFG.finMs||this._total>=CFG.maxMs)){const p=this._adelanto,t=this._trozos,vale=sirve();
