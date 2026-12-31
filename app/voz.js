@@ -13,14 +13,14 @@ setTimeout(ajustar,3500);setInterval(ajustar,10000);
 // ---------- Cronometro visible ----------
 let t0=0,marca;
 let ultimo='';function escuchar(){if(ultimo)new Audio('data:audio/wav;base64,'+ultimo).play()}
-setTimeout(()=>{medir('voz v13 en vivo: di «Jarvis» o toca el micrófono');const b=document.createElement('button');b.textContent='▶ lo que oí';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:4px;z-index:99;font:11px monospace;background:#0a1626;color:#8ec5ff;border:1px solid #1d3550;padding:3px 6px';b.onclick=escuchar;document.body.appendChild(b)},4000);
+setTimeout(()=>{medir('voz v14 en vivo: di «Jarvis» o toca el micrófono');const b=document.createElement('button');b.textContent='▶ lo que oí';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:4px;z-index:99;font:11px monospace;background:#0a1626;color:#8ec5ff;border:1px solid #1d3550;padding:3px 6px';b.onclick=escuchar;document.body.appendChild(b)},4000);
 function medir(t){if(!marca){marca=document.createElement('div');marca.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:30px;white-space:nowrap;z-index:99;font:11px monospace;color:#5b7a99;pointer-events:none';document.body.appendChild(marca)}marca.textContent=t}
 const seg=a=>((performance.now()-a)/1000).toFixed(1)+' s';
 setTimeout(()=>{const hablar=window.speak;if(!hablar)return;window.speak=function(t){if(t0){medir('respuesta: '+seg(t0));t0=0}return hablar.apply(this,arguments)}},7000);
 
 // ---------- Microfono siempre listo ----------
 let mic=null,activo=null,apagar=0,permiso=0;
-for(const ev of ['pointerdown','click'])document.addEventListener(ev,e=>{if(e.isTrusted&&e.target.closest&&e.target.closest('#mic,#cmic,#orb'))permiso=Date.now()},true);
+for(const ev of ['pointerdown','click'])document.addEventListener(ev,e=>{if(e.isTrusted&&e.target.closest&&e.target.closest('#mic,#cmic,#core,#orb'))permiso=Date.now()},true);
 async function abrirMic(){
 clearTimeout(apagar);
 if(mic)return mic;
@@ -79,7 +79,7 @@ let envios=[];function permitido(){const a=Date.now();envios=envios.filter(x=>a-
 
 // ---------- SpeechRecognition para la interfaz ----------
 class Reconocedor{
-start(){if(!this.continuous&&Date.now()-permiso>20000&&Date.now()>charlaHasta)return;this._vivo=true;this._oir()}
+start(){this._vivo=true;this._oir()}
 _dar(texto,final){if(!this._vivo||(!final&&!this.interimResults))return;
 const r=[{transcript:texto,confidence:0}];r.isFinal=final;this.onresult&&this.onresult({resultIndex:0,results:[r]})}
 async _oir(){
@@ -198,9 +198,11 @@ fallar(motivo){caidoHasta=Date.now()+300000;const p=this.primero;this.cerrar('en
 if(p){charlaHasta=Date.now()+CFG.charlaMs;permiso=Date.now();try{window.send(p)}catch(e){}}}
 }
 const hayVivo=()=>Date.now()>caidoHasta&&claves().length>0;
+function enganchar(){const antes=window.listen;if(!antes||antes.vivo)return;const f=function(){if(sesion)return;if(hayVivo())return conversar();return antes.apply(this,arguments)};f.vivo=true;window.listen=f}
+setTimeout(enganchar,3500);setTimeout(enganchar,8000);
 function conversar(primero){if(sesion)return;sesion=new Vivo(primero);sesion.abrir()}
 // mismo microfono de siempre
-document.addEventListener('click',e=>{if(!e.isTrusted||!e.target.closest||!e.target.closest('#mic,#cmic'))return;
+document.addEventListener('click',e=>{if(!e.isTrusted||!e.target.closest||!e.target.closest('#mic,#cmic,#core,#orb'))return;
 if(!sesion&&!hayVivo())return;e.stopImmediatePropagation();e.preventDefault();
 if(sesion)sesion.cerrar('conversación cerrada');else conversar()},true);
 window.SpeechRecognition=window.webkitSpeechRecognition=Reconocedor;
